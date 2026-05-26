@@ -18,7 +18,9 @@
                     <button id="sidebar-toggle">☰</button>
                     <span id="sidebar-title">Gen-City</span>
                 </div>
-                <p class="subtitle">지도에서 부지를 클릭하세요</p>
+                <p style="font-size: 11px; color: #8899aa; margin: -8px 0 12px 0; line-height: 1.4;">
+                    GTX-A 역세권 개발 입지 AI 분석<br>지도를 클릭하면 AI가 그 땅의 가능성을 분석합니다
+                </p>
 
                 <div id="info-panel" class="hidden">
                     <div id="tab-bar">
@@ -43,23 +45,84 @@
                             </div>
                         </div>
 
-                        <div class="section">
-                            <h3>🎯 개발 목표</h3>
-                            <select id="goal-select">
-                                <option value="">목표 선택</option>
-                                <option value="청년 유입 촉진 및 주거 안정화">청년 유입</option>
-                                <option value="고령화 대응 및 복지 인프라 확충">고령화 대응</option>
-                                <option value="상업 활성화 및 지역 경제 성장">상업 활성화</option>
-                                <option value="친환경 녹지 중심 주거단지 조성">친환경 주거</option>
-                                <option value="복합용도 개발로 직주근접 실현">복합용도 개발</option>
-                            </select>
-                            <input type="text" id="goal-custom" placeholder="직접 입력 (선택사항)"/>
-                            <button id="recommend-btn" onclick="getRecommendation()">AI 추천 받기</button>
+                        <div class="section simulator-section hidden" id="simulator-section">
+                            <h3>📊 입지 시나리오 시뮬레이터</h3>
+                            <div class="sim-field">
+                                <label class="sim-label">용도지역 변경 가정</label>
+                                <div class="sim-current-zone" id="sim-current-zone-display"></div>
+                                <select id="sim-zone-select">
+                                    <option value="">변경 없음</option>
+                                    <option value="제1종일반주거">제1종일반주거</option>
+                                    <option value="제2종일반주거">제2종일반주거</option>
+                                    <option value="제3종일반주거">제3종일반주거</option>
+                                    <option value="준주거">준주거</option>
+                                    <option value="상업지역">상업지역</option>
+                                    <option value="자연녹지">자연녹지</option>
+                                    <option value="공업지역">공업지역</option>
+                                </select>
+                            </div>
+                            <div class="sim-field">
+                                <label class="sim-label">교통 호재 가정</label>
+                                <select id="sim-transit-select">
+                                    <option value="0">없음</option>
+                                    <option value="3">지하철 1개 추가 (+3점)</option>
+                                    <option value="6">지하철 2개 추가 (+6점)</option>
+                                    <option value="4">GTX역 추가 (+4점)</option>
+                                </select>
+                            </div>
+                            <div class="sim-btn-row">
+                                <button id="sim-apply-btn" onclick="applySimulation()">🔄 시뮬레이션 적용</button>
+                                <button id="sim-reset-btn" onclick="resetSimulation()">초기화</button>
+                            </div>
+                            <div id="sim-result" class="hidden">
+                                <div class="sim-result-inner">
+                                    <div class="sim-result-title">시뮬레이션 결과</div>
+                                    <div class="sim-result-scores">
+                                        기존 점수: <span id="sim-original-score">-</span>점 →
+                                        시뮬레이션: <span id="sim-new-score">-</span>점
+                                        (<span id="sim-diff"></span>)
+                                    </div>
+                                    <div class="sim-result-note">※ 실제 개발 가능 여부는 관련 기관 확인 필요</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="section ai-cta-section">
+                            <p class="ai-cta-hint">개발 목표를 입력하면 Gemini AI가 최적 용도를 추천합니다</p>
+                            <button id="ai-cta-btn" onclick="toggleGoalInput()">🤖 AI 개발 방향 추천받기</button>
+                            <div id="goal-input-area" class="hidden">
+                                <select id="goal-select">
+                                    <option value="">목표 선택</option>
+                                    <option value="주거용 개발 (아파트/오피스텔)">주거용 개발 (아파트/오피스텔)</option>
+                                    <option value="상업용 개발 (근린상가/판매시설)">상업용 개발 (근린상가/판매시설)</option>
+                                    <option value="복합개발 (주거+상업 혼합)">복합개발 (주거+상업 혼합)</option>
+                                    <option value="업무용 개발 (오피스/지식산업센터)">업무용 개발 (오피스/지식산업센터)</option>
+                                    <option value="물류/산업용 개발">물류/산업용 개발</option>
+                                    <option value="">직접 입력</option>
+                                </select>
+                                <input type="text" id="goal-custom" placeholder="직접 입력 시 여기에 작성"/>
+                                <select id="zone-change-select">
+                                    <option value="현재 용도지역 유지">용도지역 변경 가정: 현재 유지</option>
+                                    <option value="제1종일반주거">제1종일반주거</option>
+                                    <option value="제2종일반주거">제2종일반주거</option>
+                                    <option value="준주거">준주거</option>
+                                    <option value="근린상업">근린상업</option>
+                                    <option value="일반상업">일반상업</option>
+                                    <option value="준공업">준공업</option>
+                                </select>
+                                <select id="traffic-bonus-select">
+                                    <option value="없음">교통 호재 가정: 없음</option>
+                                    <option value="인근 지하철역 추가">인근 지하철역 추가</option>
+                                    <option value="GTX역 추가">GTX역 추가</option>
+                                </select>
+                                <button id="recommend-btn" onclick="getRecommendation()">Gemini 분석 시작 →</button>
+                            </div>
                         </div>
 
                         <div class="section hidden" id="result-section">
                             <h3>🤖 Gemini 추천 결과</h3>
                             <div id="recommendation-result"></div>
+                            <div id="validation-warning" class="hidden"></div>
                             <button id="pdf-btn" onclick="downloadPDF()">PDF 다운로드</button>
                         </div>
                     </div>
@@ -67,33 +130,79 @@
                     <div id="tab-investment" class="tab-panel hidden">
                         <div class="section">
                             <h3>💰 투자 수익성 분석</h3>
-                            <p id="invest-dong">-</p>
+                            <p id="invest-dong" class="invest-dong-label">-</p>
 
-                            <div class="invest-row">
-                                <span class="invest-label">월 임대료 추정</span>
-                                <span class="invest-value" id="invest-rent">-</span>
+                            <!-- 토지 실거래가 블록 (메인) -->
+                            <div id="invest-land-block">
+                                <div class="invest-sub-header">🏗️ 토지 실거래가</div>
+                                <div class="invest-label invest-hero-label">㎡당 평균 토지 단가</div>
+                                <div id="invest-land-price" class="land-price-hero">-</div>
+                                <div class="invest-row">
+                                    <span class="invest-label">데이터 신뢰도</span>
+                                    <span class="invest-value" id="invest-land-conf">-</span>
+                                </div>
                             </div>
-                            <div class="invest-row">
-                                <span class="invest-label">연간 NOI 추정</span>
-                                <span class="invest-value" id="invest-noi">-</span>
+
+                            <!-- 동일 권역 토지 단가 비교 (핵심 지표) -->
+                            <div id="nearby-section" class="hidden">
+                                <div class="invest-sub-header">
+                                    <span id="nearby-title">📊 동일 권역 토지 단가 비교</span>
+                                </div>
+                                <div id="nearby-table"></div>
                             </div>
-                            <div class="invest-row">
-                                <span class="invest-label">Cap Rate</span>
-                                <span class="invest-value" id="invest-caprate">-</span>
-                            </div>
-                            <div class="invest-row">
-                                <span class="invest-label">데이터 신뢰도</span>
-                                <span class="invest-value" id="invest-confidence">-</span>
+
+                            <!-- 평균 건축연도 -->
+                            <div class="invest-row invest-buildyear-row">
+                                <span class="invest-label">평균 건축연도</span>
+                                <span class="invest-value" id="invest-buildyear">-</span>
                             </div>
 
                             <p class="invest-note">※ 실거래가 기반 추정값입니다. 실제 투자 판단 시 전문가 검토가 필요합니다.</p>
                         </div>
+
+                        <!-- 아파트 수익성 (참고용, 접기/펼치기) -->
+                        <div id="invest-apt-wrap" class="hidden">
+                            <button class="apt-toggle-btn" id="apt-toggle-btn" onclick="toggleAptBlock()">
+                                ▶ 아파트 수익성 참고 데이터 보기
+                            </button>
+                            <div id="invest-apt-block" class="section hidden">
+                                <div class="invest-sub-header apt-ref-header">아파트 수익성 (참고용)</div>
+                                <div class="invest-row">
+                                    <span class="invest-label">월 임대료 추정</span>
+                                    <span class="invest-value" id="invest-rent">-</span>
+                                </div>
+                                <div class="invest-row">
+                                    <span class="invest-label">연간 NOI 추정</span>
+                                    <span class="invest-value" id="invest-noi">-</span>
+                                </div>
+                                <div class="invest-row">
+                                    <span class="invest-label">㎡당 아파트 매매가</span>
+                                    <span class="invest-value" id="invest-saleprice">-</span>
+                                </div>
+                                <div class="invest-row">
+                                    <span class="invest-label">Cap Rate <span class="invest-note-inline">(아파트 임대 수익률 기준)</span></span>
+                                    <span class="invest-value" id="invest-caprate">-</span>
+                                </div>
+                                <div class="invest-row">
+                                    <span class="invest-label">데이터 신뢰도</span>
+                                    <span class="invest-value" id="invest-confidence">-</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="caution-note">
+                        <p>※ 본 분석에서 다루지 않는 항목:</p>
+                        <p>경사도·지형 조건, 필지 형상·맹지 여부,<br>
+                        도로 접면 폭, 군사시설·문화재 보호구역 등<br>
+                        규제 결격 사유는 별도 확인이 필요합니다.</p>
                     </div>
                 </div>
             </div>
         </div>
         <button id="map-toggle">☰</button>
         <div id="map"></div>
+        <div id="hint-bubble-1" class="hint-bubble">🗺️ 서울 전역 + GTX-A 역세권 분석 가능</div>
+        <div id="hint-bubble-2" class="hint-bubble hint-bubble-action">← 사이드바에서 AI 입지 분석 결과를 확인하세요</div>
     </div>
 
     <!-- 한계 안내 모달 -->

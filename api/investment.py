@@ -11,7 +11,10 @@ def _kakao_dong(lat: float, lng: float) -> tuple[str | None, str | None]:
     """Kakao 역지오코딩 → (법정동 이름, 구 이름)"""
     url = "https://dapi.kakao.com/v2/local/geo/coord2regioncode.json"
     headers = {"Authorization": f"KakaoAK {KAKAO_API_KEY}"}
-    res = requests.get(url, headers=headers, params={"x": lng, "y": lat}).json()
+    try:
+        res = requests.get(url, headers=headers, params={"x": lng, "y": lat}, timeout=5).json()
+    except Exception:
+        return None, None
     for doc in res.get("documents", []):
         if doc.get("region_type") == "B":
             return doc.get("region_3depth_name"), doc.get("region_2depth_name")
@@ -19,56 +22,58 @@ def _kakao_dong(lat: float, lng: float) -> tuple[str | None, str | None]:
 
 
 def _normalize(name: str) -> str:
-    """'성수동1가' → '성수동'"""
     if not isinstance(name, str):
         return ""
     return re.sub(r"\d+[가나다라동]?$", "", name.strip()).strip()
 
 
-def _query_rent(conn, dong: str) -> dict | None:
+def _query_land_trade(conn, dong: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM land_trade_by_dong WHERE dong_name = ?", (dong,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def _query_apt_rent(conn, dong: str) -> dict | None:
     row = conn.execute(
         "SELECT * FROM rent_by_dong WHERE dong_name = ?", (dong,)
     ).fetchone()
     return dict(row) if row else None
 
 
-def _gu_average(conn, gu: str) -> dict | None:
-    """구 이름이 포함된 동들의 평균 (fallback)"""
-    rows = conn.execute(
-        "SELECT avg_monthly_rent, avg_area, count FROM rent_by_dong"
-    ).fetchall()
-    if not rows:
-        return None
-    total_rent = sum(r["avg_monthly_rent"] * r["count"] for r in rows)
-    total_area = sum(r["avg_area"] * r["count"] for r in rows)
-    total_count = sum(r["count"] for r in rows)
-    if total_count == 0:
-        return None
-    return {
-        "dong_name": f"{gu} 평균",
-        "avg_monthly_rent": total_rent / total_count,
-        "avg_area": total_area / total_count,
-        "count": total_count,
-    }
-
-
-def _get_landprice(conn, lat: float, lng: float) -> float | None:
-    """기존 land_prices 테이블에서 법정동 코드 기반 평균 공시지가 조회"""
-    url = "https://dapi.kakao.com/v2/local/geo/coord2regioncode.json"
-    headers = {"Authorization": f"KakaoAK {KAKAO_API_KEY}"}
-    res = requests.get(url, headers=headers, params={"x": lng, "y": lat}).json()
-    bjd_code = None
-    for doc in res.get("documents", []):
-        if doc.get("region_type") == "B":
-            bjd_code = doc["code"]
-            break
-    if not bjd_code:
-        return None
+def _query_apt_sale(conn, dong: str) -> dict | None:
     row = conn.execute(
-        "SELECT AVG(land_price) as avg_price FROM land_prices WHERE pnu LIKE ?",
-        (bjd_code + "%",),
+        "SELECT avg_sale_price, avg_area FROM sale_by_dong WHERE dong_name LIKE ?",
+        (f"%{dong}%",)
     ).fetchone()
-    return float(row["avg_price"]) if row and row["avg_price"] else None
+    return dict(row) if row else None
+
+
+def _land_rank_in_gu(conn, gu: str, price_per_m2: float) -> dict:
+    """현재 동의 구 내 토지 단가 순위 (백분위)"""
+    total = conn.execute(
+        "SELECT COUNT(*) FROM land_trade_by_dong WHERE gu_name LIKE ?",
+        (f"%{gu}%",)
+    ).fetchone()[0]
+    if total == 0:
+        return {"rank_pct": None, "gu_total": 0}
+    rank_above = conn.execute(
+        "SELECT COUNT(*) FROM land_trade_by_dong WHERE gu_name LIKE ? AND avg_land_price_per_m2 > ?",
+        (f"%{gu}%", price_per_m2)
+    ).fetchone()[0]
+    rank_pct = round((rank_above + 1) / total, 3)
+    return {"rank_pct": rank_pct, "gu_total": total}
+
+
+def _nearby_land(conn, gu: str) -> list[dict]:
+    rows = conn.execute("""
+        SELECT dong_name, avg_land_price_per_m2, count
+        FROM land_trade_by_dong
+        WHERE gu_name = ?
+        ORDER BY count DESC
+        LIMIT 8
+    """, (gu,)).fetchall()
+    return [dict(r) for r in rows]
 
 
 @investment_bp.route("/investment", methods=["GET"])
@@ -86,48 +91,95 @@ def get_investment():
     dong_norm = _normalize(dong_raw)
 
     conn = get_connection()
-    rent = _query_rent(conn, dong_norm)
 
-    fallback_used = False
-    if not rent:
-        # 원본 이름으로도 시도
-        rent = _query_rent(conn, dong_raw)
-    if not rent:
-        rent = _gu_average(conn, gu or "")
-        fallback_used = True
+    # ── 토지 실거래가 ──
+    land = _query_land_trade(conn, dong_norm) or _query_land_trade(conn, dong_raw)
 
-    if not rent:
-        conn.close()
-        return jsonify({"error": "임대 데이터가 없습니다. load_rent.py를 먼저 실행하세요"}), 404
+    # ── 아파트 (기존 로직 유지) ──
+    rent = _query_apt_rent(conn, dong_norm) or _query_apt_rent(conn, dong_raw)
+    apt_sale = _query_apt_sale(conn, dong_norm)
 
-    land_price = _get_landprice(conn, lat, lng)
+    row_building = conn.execute(
+        "SELECT avg_build_year FROM building_by_dong WHERE dong_name LIKE ?",
+        (f"%{dong_norm}%",)
+    ).fetchone()
+    avg_build_year = round(row_building[0]) if row_building else None
+
+    nearby_land = _nearby_land(conn, gu) if gu else []
+    rank_info = _land_rank_in_gu(conn, gu, land["avg_land_price_per_m2"]) if (land and gu) else {"rank_pct": None, "gu_total": 0}
     conn.close()
 
-    avg_rent = rent["avg_monthly_rent"]   # 만원/월
-    avg_area = rent["avg_area"]           # ㎡
-    count = rent["count"]
+    result: dict = {
+        "dong": dong_norm or dong_raw,
+        "avg_build_year": avg_build_year,
+    }
 
-    # NOI 계산 (만원/㎡/년 기준)
-    annual_rent = avg_rent * 12 * 0.85                   # 공실률 15%
-    operating_cost = annual_rent * 0.22
-    noi = annual_rent - operating_cost                    # 만원/년
-    noi_per_m2 = noi / avg_area if avg_area else None     # 만원/㎡/년
+    # ── 토지 실거래가 블록 ──
+    if land:
+        price_per_m2 = land["avg_land_price_per_m2"]  # 만원/㎡
+        count = land["count"]
+        confidence = "high" if count >= 20 else ("medium" if count >= 5 else "low")
+        result["land_trade"] = {
+            "avg_price_per_m2": round(price_per_m2, 1),
+            "count": count,
+            "confidence": confidence,
+            "rank_pct": rank_info["rank_pct"],
+            "gu_total": rank_info["gu_total"],
+            "nearby": [
+                {
+                    "dong": r["dong_name"],
+                    "price": round(r["avg_land_price_per_m2"], 1),
+                    "is_current": r["dong_name"] == dong_norm,
+                }
+                for r in nearby_land
+            ],
+        }
+    else:
+        result["land_trade"] = None
 
-    # Cap Rate = NOI / 공시지가 × 100  (공시지가: 원/㎡ → 만원/㎡ 변환)
-    cap_rate = None
-    if land_price and noi_per_m2:
-        land_price_man = land_price / 10000  # 원 → 만원
-        cap_rate = round(noi_per_m2 / land_price_man * 100, 2) if land_price_man else None
+    # ── 아파트 NOI / Cap Rate 블록 ──
+    if rent:
+        avg_rent = rent["avg_monthly_rent"]
+        avg_area = rent["avg_area"]
+        annual_rent = avg_rent * 12 * 0.85
+        operating_cost = annual_rent * 0.22
+        noi = annual_rent - operating_cost
+        noi_per_m2 = noi / avg_area if avg_area else None
 
-    confidence = "high" if count >= 30 else ("medium" if count >= 10 else "low")
+        cap_rate = None
+        sale_price_per_m2 = None
+        if apt_sale:
+            s_price = apt_sale["avg_sale_price"]
+            s_area = apt_sale["avg_area"]
+            if s_area:
+                sale_price_per_m2 = s_price / s_area
+            if sale_price_per_m2 and noi_per_m2:
+                cap_rate = round(noi_per_m2 / sale_price_per_m2 * 100, 2)
 
-    return jsonify({
-        "dong": rent["dong_name"],
-        "fallback": fallback_used,
-        "avg_monthly_rent": round(avg_rent, 1),
-        "avg_area": round(avg_area, 1),
-        "noi_per_m2": round(noi_per_m2, 2) if noi_per_m2 else None,
-        "cap_rate": cap_rate,
-        "confidence": confidence,
-        "sample_count": count,
-    })
+        apt_confidence = (
+            "high" if rent["count"] >= 30 else
+            ("medium" if rent["count"] >= 10 else "low")
+        )
+
+        result["apt"] = {
+            "avg_monthly_rent": round(avg_rent, 1),
+            "avg_area": round(avg_area, 1),
+            "noi_per_m2": round(noi_per_m2, 2) if noi_per_m2 else None,
+            "sale_price_per_m2": round(sale_price_per_m2, 1) if sale_price_per_m2 else None,
+            "cap_rate": cap_rate,
+            "confidence": apt_confidence,
+            "sample_count": rent["count"],
+        }
+
+        if avg_area < 30:
+            result["apt"]["warning"] = "소형 주거(고시원·원룸 등) 위주 데이터로 정확도가 낮을 수 있습니다"
+    else:
+        result["apt"] = None
+
+    if not land and not rent:
+        return jsonify({
+            "error": True,
+            "message": "해당 동의 토지 거래 데이터가 없습니다. (거래량 부족 또는 미수집 지역)"
+        })
+
+    return jsonify(result)

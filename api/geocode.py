@@ -16,11 +16,14 @@ def reverse_geocode():
     headers = {"Authorization": f"KakaoAK {KAKAO_API_KEY}"}
     params = {"x": lng, "y": lat}
 
-    response = requests.get(url, headers=headers, params=params)
-    data = response.json()
+    try:
+        response = requests.get(url, headers=headers, params=params, timeout=5)
+        data = response.json()
+    except Exception:
+        return jsonify({"error": "주소 서비스 일시 오류"}), 502
 
     if not data.get("documents"):
-        return jsonify({"error": "주소 변환 실패"}), 404
+        return jsonify({"address": None, "region_1": None, "region_2": None, "region_3": None})
 
     region = data["documents"][0]
     return jsonify({

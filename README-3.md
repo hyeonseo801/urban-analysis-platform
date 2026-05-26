@@ -1,10 +1,14 @@
 # 🏙️ Gen-City | 도시 개발 입지 분석 플랫폼
  
 > 지도를 클릭하면, AI가 그 땅의 가능성을 분석합니다.
- 
-<img width="1512" height="859" alt="스크린샷 2026-04-19 오후 6 39 21" src="https://github.com/user-attachments/assets/16a3dcd3-444a-455f-a499-8105daf61dfb" />
-<img width="1512" height="858" alt="스크린샷 2026-04-19 오후 6 39 37" src="https://github.com/user-attachments/assets/e556fe17-d4c7-4e70-938e-66c82c120d21" />
-<img width="1512" height="858" alt="스크린샷 2026-04-19 오후 6 39 54" src="https://github.com/user-attachments/assets/c86ec631-fc84-4944-9e30-24713665d124" />
+
+
+<img width="1512" height="854" alt="스크린샷 2026-05-17 오후 9 10 33" src="https://github.com/user-attachments/assets/863936c8-aa3e-493a-a8de-1726cf1b8de7" />
+<img width="1512" height="854" alt="스크린샷 2026-05-17 오후 9 10 57" src="https://github.com/user-attachments/assets/b7625ea7-d883-4598-9bc1-ee69feded101" />
+<img width="1512" height="854" alt="스크린샷 2026-05-17 오후 9 10 48" src="https://github.com/user-attachments/assets/70cb624c-35e9-47cc-88fe-39d0b04f5f29" />
+<img width="1512" height="856" alt="스크린샷 2026-05-17 오후 9 12 41" src="https://github.com/user-attachments/assets/629e3be5-4029-47f8-90f5-743b06e6a1ae" />
+
+
 
 
  

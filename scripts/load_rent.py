@@ -6,7 +6,7 @@
   python scripts/load_rent.py data/rent2.csv   # 경로 직접 지정
 
 CSV 컬럼(국토부 표준):
-  법정동코드, 법정동, 지번, 건물명, 전월세구분, 전용면적, 보증금(만원), 월세(만원), 계약년, 계약월
+  시군구, 법정동, 지번, 건물명, 전월세구분, 전용면적(㎡), 보증금(만원), 월세금(만원), 계약년, 계약월
 """
 
 import sys
@@ -33,16 +33,13 @@ def normalize_dong(name: str) -> str:
 
 def load(csv_path: str):
     print(f"CSV 읽는 중: {csv_path}")
-    try:
-        df = pd.read_csv(csv_path, encoding="utf-8")
-    except UnicodeDecodeError:
-        df = pd.read_csv(csv_path, encoding="cp949")
+    df = pd.read_csv(csv_path, encoding="cp949", skiprows=15, header=0)
 
     # 컬럼명 공백 제거
     df.columns = df.columns.str.strip()
 
     # 필수 컬럼 확인
-    required = {"전월세구분", "법정동", "전용면적", "보증금(만원)", "월세(만원)"}
+    required = {"전월세구분", "시군구", "전용면적(㎡)", "보증금(만원)", "월세금(만원)"}
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"CSV에 필요한 컬럼이 없습니다: {missing}\n실제 컬럼: {list(df.columns)}")
@@ -52,27 +49,29 @@ def load(csv_path: str):
     print(f"월세 거래 건수: {len(df)}")
 
     # 숫자 변환 (쉼표 포함 문자열 대비)
-    for col in ["보증금(만원)", "월세(만원)", "전용면적"]:
+    for col in ["보증금(만원)", "월세금(만원)", "전용면적(㎡)"]:
         df[col] = pd.to_numeric(
             df[col].astype(str).str.replace(",", "").str.strip(),
             errors="coerce"
         )
 
-    df = df.dropna(subset=["보증금(만원)", "월세(만원)", "전용면적"])
+    df = df.dropna(subset=["보증금(만원)", "월세금(만원)", "전용면적(㎡)"])
 
     # 실질 월세 = 월세 + 보증금 × 0.0004  (연 4.8% ÷ 12)
-    df["effective_monthly_rent"] = df["월세(만원)"] + df["보증금(만원)"] * 0.0004
+    df["effective_monthly_rent"] = df["월세금(만원)"] + df["보증금(만원)"] * 0.0004
 
-    # 동 이름 정규화
-    df["dong_name"] = df["법정동"].apply(normalize_dong)
+    # 구/동 이름 추출: "서울특별시 양천구 목동" → gu_name="양천구", dong_name="목동"
+    df["gu_name"] = df["시군구"].str.strip().str.split(" ").str[-2]
+    df["dong_name"] = df["시군구"].str.strip().str.split(" ").str[-1]
+    df["dong_name"] = df["dong_name"].apply(normalize_dong)
     df = df[df["dong_name"] != ""]
 
     # 동별 집계
     agg = (
-        df.groupby("dong_name")
+        df.groupby(["dong_name", "gu_name"])
         .agg(
             avg_monthly_rent=("effective_monthly_rent", "mean"),
-            avg_area=("전용면적", "mean"),
+            avg_area=("전용면적(㎡)", "mean"),
             count=("effective_monthly_rent", "count"),
         )
         .reset_index()
@@ -85,6 +84,7 @@ def load(csv_path: str):
     conn.execute("""
         CREATE TABLE IF NOT EXISTS rent_by_dong (
             dong_name TEXT PRIMARY KEY,
+            gu_name TEXT,
             avg_monthly_rent REAL,
             avg_area REAL,
             count INTEGER
@@ -92,7 +92,7 @@ def load(csv_path: str):
     """)
     # 기존 데이터 교체
     conn.execute("DELETE FROM rent_by_dong")
-    agg.to_sql("rent_by_dong", conn, if_exists="append", index=False)
+    agg.to_sql("rent_by_dong", conn, if_exists="replace", index=False)
     conn.commit()
     conn.close()
 
